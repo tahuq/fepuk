@@ -1,104 +1,93 @@
 # fepuk
 
-fepuk validates calendar files for recurrence map and reports problems in a stable, sortable format.
+Month end date checker tool: fepuk finds schedules and code that will behave oddly on the 29th, 30th or 31st.
 
-Recurrence map checks for calendar files (typescript, single file, no dependencies)
+fepuk, a Kotlin program that audits recurring dates
 
+## Library of notes
 
-## Documentation
+- USAGE.md covers commands and return values
+- DESIGN.md explains how risk is ranked
+- FAQ.md on short months
+- CHANGELOG.md, version by version
+- EXAMPLES.md pairs schedule files with audits
+- jar downloads and a wiki belong to the project
 
-- [Usage guide](./USAGE.md): commands, flags and exit codes
-- [Design notes](./DESIGN.md): scope and the decisions behind the output format
-- [FAQ](./FAQ.md): common questions about recurrence map
-- [Changelog](./CHANGELOG.md): what changed in each release
-- [Examples](./EXAMPLES.md): sample inputs and the reports they produce
-- [Releases](https://github.com/tahuq/fepuk/releases) and [wiki](https://github.com/tahuq/fepuk/wiki)
+## Where the trouble lies
 
-## Quick start
+A subscription opened on 31 October is billed on the 30th in November if the code clamps, and many implementations then keep billing on the 30th for ever, having forgotten the anchor. Others roll into the next month and skip one entirely.
 
-```sh
-npx fepuk sample.ical
-```
-
-From code:
-
-```ts
-import { run } from "./index";
-
-process.exitCode = run(["--apply", "sample.ical"]);
-```
-
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
-
-## The problem
-
-Edge cases drive this project. Example one: lines longer than 75 octets must be folded. Example two: UID collisions make clients merge unrelated events.
-
-## Setup
+## Invocation
 
 ```sh
-npm install github:tahuq/fepuk
+fepuk audit renewals.csv
 ```
 
-Zero dependencies; requires Node 20 or newer.
+From Kotlin:
 
-## Checks
+```kotlin
+val anchor = Anchor.of(dayOfMonth = 31)
+val plan = Lunop.project(anchor, months = 14, policy = Policy.CLAMP)
+plan.drifted().forEach(::println)
+```
 
-- Recurrence rules with time zones expand differently across DST changes.
-- All-day events use DATE values, not midnight date-times.
-- VTIMEZONE blocks can disagree with the current IANA rules.
+The exit value is 0 with nothing at risk, 8 when rows are at risk, 9 when the input cannot be decoded.
 
-## Command-line options
+## Cases it catches
 
-| Option | Effect |
+- Stepping back one month from 31 March lands on the last day of February.
+- A birthday on 29 February needs a stated rule for ordinary years.
+- Adding one month and then subtracting it does not always return the start.
+- Quarterly jobs pinned to day 31 run only twice a year in naive cron entries.
+
+## Obtaining it
+
+```sh
+./gradlew shadowJar
+```
+
+A Java 21 runtime executes the resulting single jar.
+
+## Switches
+
+| Switch | Result |
 |---|---|
-| `--json` | emit a JSON array of findings |
-| `--apply` | write fixes to a new file |
-| `--stop` | halt after the first failing check |
+| `--policy clamp` | keep the anchor and use the last day when needed |
+| `--horizon 24` | months to project forward |
+| `--column starts_on` | which field holds the date |
+| `--ics` | emit the projected dates as calendar entries |
 
-## Not supported
+## Missing pieces
 
-No automatic repair of broken events; they are listed instead.
+Business day adjustment and public holidays are not modelled.
 
-## Common questions
+## Joining in
 
-**Same input, same output?**
-Yes, byte for byte.
+Describe the contract wording you have to honour; policies come from real agreements.
 
-**Large inputs?**
-It reads events incrementally, so memory use stays low.
+## Notes on calendar arithmetic
 
+February has 28 days in most years and 29 in leap years, with the century exception at 2100. Seven months of the year reach a 31st. "End of month" and "day 30" are different intentions that look identical in April. Storing the original anchor alongside the next due date prevents slow drift. Spreadsheet functions such as EDATE clamp, while some programming libraries overflow.
 
-## Reporting issues
-
-Please paste the exact input; most bugs are edge cases.
-
-## Reference
-
-Lines longer than 75 octets must be folded. UID collisions make clients merge unrelated events. Recurrence rules with time zones expand differently across DST changes. All-day events use DATE values, not midnight date-times. VTIMEZONE blocks can disagree with the current IANA rules. Exceptions to a recurrence are stored as separate RECURRENCE-ID events.
-
-## Example run
+## Sample audit
 
 ```
-[FIXABLE] fepuk event=1 lines longer than 75 octets must be folded
-[OK] fepuk event=2 UID collisions make clients merge unrelated events
-[FIXABLE] fepuk event=3 recurrence rules with time zones expand differently across D
-[FIXABLE] fepuk event=4 all-day events use DATE values, not midnight date-times
-[WARN] fepuk event=5 VTIMEZONE blocks can disagree with the current IANA rules
-[FIXABLE] fepuk event=6 exceptions to a recurrence are stored as separate RECURRENCE
-[OK] fepuk event=7 lines longer than 75 octets must be folded
-[FIXABLE] fepuk event=8 UID collisions make clients merge unrelated events
-[OK] fepuk event=9 recurrence rules with time zones expand differently across D
+row 14   anchor 31   clamp      7 of 12 months shortened
+row 22   anchor 29   warn       February needs a rule
+row 31   anchor 30   drifted    now 28, was 30
+row 40   anchor 15   safe
+3 of 4 rows need a decision
 ```
 
-## How it is tested
+## Verification
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
+Projections across a full 400 year cycle are compared against an independent day counting routine written for that purpose.
 
-## Principles
+## Decisions
 
-Stable ordering of results. Everything is a command-line option. Fails closed; options open it up.
+The policy must be named explicitly; there is no default, since choosing one silently is the bug being hunted. Dates are treated as plain calendar values without clock times. Rows print in file order with the riskiest summarised at the end.
 
-## Releases
+## Versions
 
-- 0.1.0 published as a GitHub release.
+- 0.9: calendar export.
+- 0.8: horizon switch.
